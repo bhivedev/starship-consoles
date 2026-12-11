@@ -48,7 +48,7 @@ const ease = (x) => L.ease(L.clamp(x));
 // ultrawide (5040 × 2160): wide's columns with the chamber moved out 600, so it stays centred under
 //   the title, and two new 536 columns beside it: pattern library over part composition (on the
 //   stocks' rows) at 1140–1676, deposition readings over unit cycle at 3364–3900; delivered runs
-//   across both right columns with a destination; the power chart runs across both left ones (two hours).
+//   across both right columns; the power chart runs across both left ones (two hours).
 const TALL = L.shape === "upright", UW = L.shape === "ultrawide";
 const LX = FB.x0, RR = FB.x1;
 const LR = TALL ? 1120 : 1080, MX = TALL ? LX : UW ? 1740 : 1140, MR = TALL ? RR : UW ? 3300 : 2700, RX = TALL ? 1180 : UW ? 3960 : 2760;
@@ -214,9 +214,12 @@ const SHAPES = {
                          { layers: 18, bore: 40 })],
 };
 
-// the chamber: the object stands on the platform in a box 720 × 770
-const OBJ = TALL ? { x: 810, y: 456, w: 540, h: 578 } : { x: UW ? 2160 : 1560, y: 456, w: 720, h: 770 }, OW = OBJ.w, OH = OBJ.h,
-      MAXW = TALL ? 450 : 600, MAXH = TALL ? 518 : 690, FOOT = OH - 4;
+// the chamber: the object stands on the build platform in a box 720 × 770. The rig (emitter 12 above the
+// box, base 16 below it) sits centred in the chamber panel, and the platform rides the rails so each part
+// stands high between the emitter and the base (centred looked low).
+const OBJ = { x: TALL ? 810 : UW ? 2160 : 1560, w: TALL ? 540 : 720, h: TALL ? 578 : 770 }, OW = OBJ.w, OH = OBJ.h,
+      MAXW = TALL ? 450 : 600, MAXH = TALL ? 518 : 690;
+OBJ.y = CT + (CHH - (OH + 28)) / 2 + 12;
 const f1 = (v) => v.toFixed(1);
 function build(prims) {
   const lines = [], faces = [];
@@ -228,6 +231,7 @@ function build(prims) {
   const xs = all.map(scrX), ys = all.map(scrY);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   const s = Math.min(MAXW / (x1 - x0), MAXH / (y1 - y0));
+  const H = (y1 - y0) * s, FOOT = Math.round((OH - 2 + 3 * H) / 4);   // the part's foot: it and its platform sit high on the rails, a third as much room above as below
   const X = (p) => OW / 2 + (scrX(p) - (x0 + x1) / 2) * s, Y = (p) => FOOT - (y1 - scrY(p)) * s;
   // the pattern: every line, the far ones dimmer
   let front = "", back = "";
@@ -262,9 +266,8 @@ function build(prims) {
       }
     }
   }
-  const H = (y1 - y0) * s;
   const zmax = Math.max(...all.map((p) => p[2]));
-  return { front, back, solid, top: FOOT - H, lo, hi, BIN, NB, layers: Math.round(zmax / 0.25), mm: zmax,
+  return { front, back, solid, foot: FOOT, top: FOOT - H, lo, hi, BIN, NB, layers: Math.round(zmax / 0.25), mm: zmax,
            span: (y) => { let b = L.clamp(Math.floor(y / BIN), 0, NB - 1); for (let d = 0; d < NB; d++) for (const c of [b - d, b + d]) if (c >= 0 && c < NB && lo[c] < Infinity) return [lo[c], hi[c]]; return [OW / 2, OW / 2]; } };
 }
 
@@ -276,7 +279,10 @@ const PARTS = {
   bracket:  { name: "Mounting Bracket",       pat: "MB-0388-D", comp: [10, 86, 0, 4, 0],   kg: 9.6,   dest: "Shuttlebay 2",       qty: [8, 12] },
   injector: { name: "Deuterium Injector",     pat: "DI-3307-R", comp: [42, 0, 0, 50, 8],   kg: 31.4,  dest: "Main Engineering",   qty: [2, 4] },
 };
-const ORDER = ["coil", "conduit", "coupling", "plate", "bracket", "injector"];
+const ORDER = ["coil", "conduit", "coupling", "plate", "bracket", "injector"];   // the patterns it holds
+// what it makes: plasma conduit sections only (Brandon, 2026-12-10), each job for somewhere different
+const MAKE = "conduit";
+const DESTS = ["Jefferies Tube 25", "Main Engineering", "EPS Junction 12", "Plasma Manifold 3", "Deck 36 Conduit Run", "Warp Core Access"];
 
 // ---------------- status line ----------------
 L.text({ x: LX, cap: 150, s: 100, c: "gold", txt: "Fabricating" });
@@ -287,21 +293,22 @@ const stagePill = cls(L.box({ x: RR - PILLW, y: 150, w: PILLW, h: 72, c: "gold",
 // ---------------- the fabrication queue ----------------
 L.header({ x: LX, y: HQ, w: LR - LX, label: "Fabrication Queue", c1: "gold", c2: "tan" });
 const QJW = 170, QNX = LX + QJW + L.GAP;
-[["Job", LX, ""], ["Part", QNX, ""], ["Units", LR, "r"]].forEach(([txt, x, align]) => L.text({ x, base: HQ + 120, s: 36, c: "gold", txt, align }));
+[["Job", LX, ""], ["Destination", QNX, ""], ["Units", LR, "r"]].forEach(([txt, x, align]) => L.text({ x, base: HQ + 120, s: 36, c: "gold", txt, align }));
 const qRows = Array.from({ length: 6 }, (_, i) => ({
   box: cls(L.box({ x: LX, y: ROW0 + i * PITCH, w: QJW, h: 64, c: DIM, label: "", fs: 32, r: "l" }), "sw"),
   name: cls(L.text({ x: QNX, base: base0(i), s: 40, c: "tan", txt: "" }), "sw"),
   units: cls(L.text({ x: LR, base: base0(i), s: 52, c: "white", txt: "", align: "r" }), "sw"),
 }));
 let jobNum = 4471;
-const newJob = (key, qty) => { const p = PARTS[key]; return { num: jobNum++, key, p, qty: qty || L.irand(...p.qty), done: 0 }; };
-const queue = [newJob("coil", 3), newJob("conduit", 6), newJob("coupling", 8), newJob("plate", 4), newJob("bracket", 12), newJob("injector", 2)];
+const newJob = (dest, qty) => { const p = PARTS[MAKE]; return { num: jobNum++, key: MAKE, p, dest, qty: qty || L.irand(...p.qty), done: 0 }; };
+const queue = [newJob("Main Engineering", 6), newJob("Jefferies Tube 25", 4), newJob("Plasma Manifold 3", 8), newJob("EPS Junction 12", 5),
+               newJob("Warp Core Access", 4), newJob("Deck 36 Conduit Run", 7)];
 queue[0].done = 1;
 let nextKind = 0;
 const showQueue = () => qRows.forEach((r, i) => {
   const j = queue[i], on = i === 0;
   L.set(r.box, `J-${j.num}`); bg(r.box, on ? "gold" : DIM); fg(r.box, on ? "#000" : "tan");
-  L.set(r.name, j.p.name); fg(r.name, on ? "butter" : "tan");
+  L.set(r.name, j.dest); fg(r.name, on ? "butter" : "tan");
   L.set(r.units, `${j.done} / ${j.qty}`);
 });
 
@@ -316,12 +323,15 @@ const partName = cls(L.text({ x: MX, base: 400, s: 40, c: "butter", txt: "" }), 
 const partMat = cls(L.text({ x: MR, base: 400, s: 40, c: "tan", txt: "", align: "r" }), "sw");
 L.rect({ x: MX, y: CT, w: MR - MX, h: CHH, c: CHAMBER, panel: true });
 // the rails, the emitter above and the platform below: drawn once
-const RAILL = TALL ? 759 : UW ? 2094 : 1494, RAILR = TALL ? 1389 : UW ? 2934 : 2334, PLAT = OBJ.y + FOOT + 2;
-L.rect({ x: RAILL - 14, y: 444, w: RAILR - RAILL + 40, h: 12, c: "#4a3714", rx: 6, free: true });
-for (const x of [RAILL, RAILR]) L.rect({ x, y: 456, w: 12, h: PLAT + 18 - 456, c: "#3a2a10", free: true });
-L.rect({ x: RAILL - 14, y: PLAT, w: RAILR - RAILL + 40, h: 16, c: "#4a3714", rx: 8, free: true });
-const padGlow = fill(RAILL - 14, PLAT, RAILR - RAILL + 40, 16, "gold"); padGlow.style.borderRadius = "8px"; op(padGlow, 0);
-const emitGlow = fill(RAILL - 14, 444, RAILR - RAILL + 40, 12, "butter"); emitGlow.style.borderRadius = "6px"; op(emitGlow, 0);
+const RAILL = TALL ? 759 : UW ? 2094 : 1494, RAILR = TALL ? 1389 : UW ? 2934 : 2334, BASE = OBJ.y + OH;
+L.rect({ x: RAILL - 14, y: OBJ.y - 12, w: RAILR - RAILL + 40, h: 12, c: "#4a3714", rx: 6, free: true });
+for (const x of [RAILL, RAILR]) L.rect({ x, y: OBJ.y, w: 12, h: BASE + 2 - OBJ.y, c: "#3a2a10", free: true });
+L.rect({ x: RAILL - 14, y: BASE, w: RAILR - RAILL + 40, h: 16, c: "#2e200c", rx: 8, free: true });
+// the build platform: it rides the rails to each part's foot (plat moves it), the glow with it
+const plat = fill(RAILL - 14, OBJ.y, RAILR - RAILL + 40, 16, "#4a3714"); plat.style.borderRadius = "8px";
+const padGlow = fill(0, 0, RAILR - RAILL + 40, 16, "gold", "0 0", plat); padGlow.style.borderRadius = "8px"; op(padGlow, 0);
+let platY = null;
+const emitGlow = fill(RAILL - 14, OBJ.y - 12, RAILR - RAILL + 40, 12, "butter"); emitGlow.style.borderRadius = "6px"; op(emitGlow, 0);
 
 // the part: the pattern's wireframe, the solid laid down under it (clipped below the deposition front),
 // the front itself, and the deposition head riding the rails
@@ -337,14 +347,15 @@ const clipL = L.layer({ x: OBJ.x, y: OBJ.y, w: OW, h: OH, cls: "clip" });
 const solidL = L.layer({ x: 0, y: 0, w: OW, h: OH }, clipL);
 const solidSvg = svgIn(solidL);
 const geo = {};
-for (const k of ORDER) {
+for (const k of [MAKE]) {
   const g = build(SHAPES[k]());
   g.gp = L.svg("g", { display: "none" }, patSvg);
-  // a height scale down each rail, in this part's millimetres: a tick every 20, a figure every 100
-  const pxmm = (FOOT - g.top) / g.mm, lx = RAILL - OBJ.x, rx = RAILR + 12 - OBJ.x;
+  // a height scale up each rail from the platform to the emitter, in this part's millimetres: a tick every 20,
+  // a figure every 100
+  const FOOT = g.foot, pxmm = (FOOT - g.top) / g.mm, lx = RAILL - OBJ.x, rx = RAILR + 12 - OBJ.x;
   let ticks = "", figs = "";
-  for (let mm = 0; mm <= g.mm + 0.01; mm += 20) {
-    const y = f1(FOOT - mm * pxmm), big = mm % 100 === 0, w = big ? 30 : 16;
+  for (let mm = 0; FOOT - mm * pxmm >= 6; mm += 20) {
+    const y = f1(FOOT - mm * pxmm), big = mm % 100 === 0 && FOOT - mm * pxmm >= 24, w = big ? 30 : 16;
     ticks += `M${lx - 4 - w},${y}H${lx - 4}M${rx + 4},${y}H${rx + 4 + w}`;
     if (big) figs += `<text x="${lx - 50}" y="${(+y + 11.5).toFixed(1)}" text-anchor="end" font-size="32" style="fill:var(--gold)">${mm}</text>`;
   }
@@ -367,6 +378,7 @@ const scanL = L.layer({ x: OBJ.x, y: OBJ.y, w: OW, h: 4 });
 scanL.style.background = "linear-gradient(to right, rgba(201,167,124,0), rgba(201,167,124,.9) 15%, rgba(201,167,124,.9) 85%, rgba(201,167,124,0))";
 op(scanL, 0);
 const inspL = L.layer({ x: OBJ.x, y: OBJ.y, w: 6, h: OH });
+inspL.style.transformOrigin = "0 0";
 inspL.style.background = "linear-gradient(rgba(255,204,102,0), rgba(255,204,102,.9) 12%, rgba(255,204,102,.9) 88%, rgba(255,204,102,0))";
 op(inspL, 0);
 const beamL = L.layer({ x: OBJ.x, y: OBJ.y, w: OW, h: OH });
@@ -413,21 +425,21 @@ const EN = [["Power Draw", "gold"], ["Phase Coils", "tan"], ["Matter Stream", "o
 // ---------------- delivered this shift ----------------
 L.header({ x: DX, y: HS, w: RR - DX, label: "Delivered This Shift", c1: "tan", c2: "gold" });
 const DUX = RR - 270;
-[["Part", DX, ""], ["Units", DUX, "r"], ["Mass", RR, "r"]].forEach(([txt, x, align]) => L.text({ x, base: HS + 120, s: 36, c: "gold", txt, align }));
-if (UW) L.text({ x: RX, base: HS + 120, s: 36, c: "gold", txt: "Destination" });
-const destOf = (n) => (ORDER.map((k) => PARTS[k]).find((p) => p.name === n) || {}).dest || "";
+const DNX = UW ? RX : DX;                                    // ultrawide: the job number first, the destination in the right column
+[["Destination", DNX, ""], ["Units", DUX, "r"], ["Mass", RR, "r"]].forEach(([txt, x, align]) => L.text({ x, base: HS + 120, s: 36, c: "gold", txt, align }));
+if (UW) L.text({ x: DX, base: HS + 120, s: 36, c: "gold", txt: "Job" });
 const dRows = Array.from({ length: 5 }, (_, i) => ({
-  name: cls(L.text({ x: DX, base: base1(i), s: 40, c: "tan", txt: "" }), "sw"),
+  name: cls(L.text({ x: DNX, base: base1(i), s: 40, c: "tan", txt: "" }), "sw"),
   units: cls(L.text({ x: DUX, base: base1(i), s: 52, c: "white", txt: "", align: "r" }), "sw"),
   mass: cls(L.text({ x: RR, base: base1(i), s: 52, c: "white", txt: "", align: "r" }), "sw"),
-  dest: UW ? cls(L.text({ x: RX, base: base1(i), s: 40, c: "gold", txt: "" }), "sw") : null,
+  job: UW ? cls(L.text({ x: DX, base: base1(i), s: 40, c: "gold", txt: "" }), "sw") : null,   // ultrawide: the job number
 }));
-const delivered = [["Hull Plate", 4, 386.0], ["Plasma Conduit Section", 6, 289.2], ["Deuterium Injector", 2, 62.8],
-                   ["EPS Power Coupling", 8, 179.2], ["Mounting Bracket", 12, 115.2]];
+const delivered = [[5, "EPS Junction 12"], [6, "Jefferies Tube 25"], [4, "Deck 36 Conduit Run"], [8, "Plasma Manifold 3"], [5, "Main Engineering"]]
+  .map(([u, d], i) => [PARTS[MAKE].name, u, u * PARTS[MAKE].kg, d, 4470 - i]);
 const showDelivered = () => dRows.forEach((r, i) => {
-  const [n, u, kg] = delivered[i];
-  L.set(r.name, n); L.set(r.units, String(u)); L.set(r.mass, fmt(kg, 1) + " kg");
-  if (r.dest) L.set(r.dest, destOf(n));
+  const [, u, kg, d, num] = delivered[i];
+  if (r.job) L.set(r.job, `J-${num}`);
+  L.set(r.name, d); L.set(r.units, String(u)); L.set(r.mass, fmt(kg, 1) + " kg");
 });
 
 // ---------------- power draw, the last ten minutes ----------------
@@ -472,7 +484,7 @@ const logLine = (txt, v, ago = 0) => {
 if (TT) L.header({ x: TT[0], y: HT, w: TT[1] - TT[0], label: "Shift Totals", c1: "orange", c2: "tan", h: 48 });
 const TOT = !TT ? [] : ["Units Fabricated", "Mass Fabricated", "Energy Used", "Matter Reclaimed", "Rejected for Tolerance", "Replicator Uptime"]
   .map((n, i) => { L.text({ x: TT[0], base: STRIP(i), s: 36, c: "tan", txt: n }); return L.text({ x: TT[1], base: STRIP(i), s: 36, c: "white", txt: "", align: "r" }); });
-const tot = { units: 148, kg: 4862.4, gj: 61.84, rec: 312.6 };
+const tot = { units: 148, kg: 7133.6, gj: 61.84, rec: 312.6 };
 const showTotals = () => {
   if (!TOT.length) return;
   L.set(TOT[0], fmt(tot.units)); L.set(TOT[1], fmt(tot.kg, 1) + " kg"); L.set(TOT[2], tot.gj.toFixed(2) + " GJ");
@@ -483,16 +495,15 @@ const showTotals = () => {
 {
   const bad = [];
   const fits = (txt, s, w, where) => { if (L.textWidth(txt, s) > w) bad.push(`${where}: "${txt}" ${Math.round(L.textWidth(txt, s))}>${Math.round(w)}`); };
-  for (const k of ORDER) {
-    const p = PARTS[k];
-    fits(p.name, 40, LR - 140 - QNX, "queue");
-    fits(p.name, 40, UW ? RX - 40 - DX : DUX - 130 - RX, "delivered");
+  for (const dest of DESTS) {
+    const p = { ...PARTS[MAKE], dest };
+    fits(dest, 40, LR - 140 - QNX, "queue");
+    fits(dest, 40, DUX - 130 - DNX, "delivered");
     fits(`Unit 3 of 12 complete  ·  ${p.name}`, 36, LG[1] - 200 - LOGT, "log");
     fits(`Job J-4471 delivered to ${p.dest}`, 36, LG[1] - 200 - LOGT, "log");
     if (!TALL && !UW) continue;
     fits(`Industrial Replicator 2  ·  Deck 27  ·  Job J-4471 for ${p.dest}  ·  12 Jobs Queued`, 38, RR - PILLW - 60 - parseFloat(stateSub.style.left), "subtitle");
     fits(`Pattern ${p.pat} loaded  ·  ${p.name}`, 36, LG[1] - 200 - LOGT, "log");
-    if (UW) fits(p.dest, 40, DUX - 130 - RX, "destination");
     const logW = UW ? LG[1] - 660 - 40 - LOGT : LG[1] - 200 - LOGT;   // ultrawide: clear of the system column
     fits(`Unit 11 of 12 complete  ·  ${p.name}`, 36, logW, "log (longest count)");
     fits(`Job J-4471 delivered to ${p.dest}`, 36, logW, "log delivered");
@@ -528,7 +539,7 @@ const showPart = () => {
   L.set(cPat.v, j.p.pat);
   if (onPart) onPart(j);
 };
-const showSub = () => L.set(stateSub, `Industrial Replicator 2  ·  Deck 27  ·  Job J-${job().num} for ${job().p.dest}  ·  ${queue.length - 1} Jobs Queued`);
+const showSub = () => L.set(stateSub, `Industrial Replicator 2  ·  Deck 27  ·  Job J-${job().num} for ${job().dest}  ·  ${queue.length - 1} Jobs Queued`);
 const completeUnit = () => {
   const j = job();
   j.done++; tot.units++; tot.kg += j.p.kg;
@@ -536,11 +547,11 @@ const completeUnit = () => {
     logLine(`Unit ${j.done} of ${j.qty} complete  ·  ${j.p.name}`, j.p.kg.toFixed(1) + " kg");
     L.set(qRows[0].units, `${j.done} / ${j.qty}`);
   } else {
-    logLine(`Job J-${j.num} delivered to ${j.p.dest}`, fmt(j.p.kg * j.qty, 1) + " kg");
-    delivered.unshift([j.p.name, j.qty, j.p.kg * j.qty]); delivered.pop();
-    swap(dRows.flatMap((r) => (r.dest ? [r.name, r.units, r.mass, r.dest] : [r.name, r.units, r.mass])), showDelivered);
+    logLine(`Job J-${j.num} delivered to ${j.dest}`, fmt(j.p.kg * j.qty, 1) + " kg");
+    delivered.unshift([j.p.name, j.qty, j.p.kg * j.qty, j.dest, j.num]); delivered.pop();
+    swap(dRows.flatMap((r) => (r.job ? [r.job, r.name, r.units, r.mass] : [r.name, r.units, r.mass])), showDelivered);
     queue.shift();
-    queue.push(newJob(ORDER[nextKind++ % ORDER.length]));
+    queue.push(newJob(DESTS[nextKind++ % DESTS.length]));
     swap(qRows.flatMap((r) => [r.box, r.name, r.units]), showQueue);
     swap([partName, partMat, cPat.v, stateSub], () => { showPart(); showSub(); });
     setTimeout(() => logLine(`Pattern ${job().p.pat} loaded  ·  ${job().p.name}`, `J-${job().num}`), 1200);
@@ -549,19 +560,15 @@ const completeUnit = () => {
 
 // the starting state
 showQueue(); showDelivered(); showTotals(); showPart(); showSub();
-[["Unit 3 of 4 complete  ·  Hull Plate", "96.5 kg", 99], ["Bulk stocks replenished by matter reclamation", "+420.0 kg", 80],
- ["Job J-4470 delivered to Cargo Bay 4", "386.0 kg", 57], ["Pattern WC-4410-V loaded  ·  Warp Coil Segment", "J-4471", 55],
- ["Conduit pattern revised from U.S.S. Jenolan records", "PC-2209-D", 31], ["Unit 1 of 3 complete  ·  Warp Coil Segment", "186.0 kg", 14]].forEach(([txt, v, ago]) => logLine(txt, v, ago));
+[["Unit 4 of 5 complete  ·  Plasma Conduit Section", "48.2 kg", 99], ["Bulk stocks replenished by matter reclamation", "+420.0 kg", 80],
+ ["Job J-4470 delivered to EPS Junction 12", "241.0 kg", 57], ["Pattern PC-2209-D loaded  ·  Plasma Conduit Section", "J-4471", 55],
+ ["Conduit pattern revised from U.S.S. Jenolan records", "PC-2209-D", 31], ["Unit 1 of 6 complete  ·  Plasma Conduit Section", "48.2 kg", 14]].forEach(([txt, v, ago]) => logLine(txt, v, ago));
 // the last hour, a minute at a time: each minute's average over the units it held
 const cycleAvg = (p) => STAGES.reduce((a, [u0, u1], i) => a + (u1 - u0) * power(i, p), 0) / UNIT;
-const PAST = [["coil", 1], ["plate", 2.8], ["conduit", 4.2], ["injector", 1.4], ["coupling", 5.5], ["bracket", 8.3], ["plate", 4.2],
-              ["conduit", 5.6], ["coil", 4.2], ["coupling", 6.9], ["bracket", 6.9], ["injector", 2.8], ["plate", 6]];
-const OLDER = [["bracket", 5], ["coupling", 7], ["plate", 6], ["conduit", 8], ["injector", 3], ["coil", 4.2], ["coupling", 6],
-               ["bracket", 8.8], ["plate", 5], ["conduit", 7]];        // ultrawide: the hour before
 {
   let m = 0, v = null;
   const per = [];
-  for (const [key, mins] of (UW ? PAST.concat(OLDER) : PAST)) for (let i = 0; i < mins && per.length < NPT; i++, m++) per.push(cycleAvg(PARTS[key]));
+  for (let i = 0; per.length < NPT; i++, m++) per.push(cycleAvg(PARTS[MAKE]) * (1 + 0.05 * Math.sin(i * 0.83) + 0.03 * Math.sin(i * 2.21 + 1)));
   while (per.length < NPT) per.push(per[per.length - 1]);
   per.reverse().forEach((x, i) => { v = v === null ? x : v * 0.55 + x * 0.45; pw.push(v * (1 + 0.012 * Math.sin(i * 1.7))); });
 }
@@ -576,6 +583,10 @@ L.tick((t) => {
   while (t - unitT0 >= UNIT) { completeUnit(); unitT0 += UNIT; }
   const u = t - unitT0, j = job(), g = shown;
   if (g !== geo[j.key] && u < 1) showPart();                  // a new job's pattern, while the chamber is empty
+  const FOOT = g.foot;
+  // the platform rides to this part's foot (a new part's while the chamber is empty)
+  platY = platY === null ? FOOT + 2 : Math.abs(FOOT + 2 - platY) < 0.3 ? FOOT + 2 : platY + (FOOT + 2 - platY) * Math.min(1, dt * 2.5);
+  tf(plat, `translate3d(0,${f1(platY)}px,0)`);
   const s = stageAt(u);
   if (s !== st) {
     st = s;
@@ -602,7 +613,7 @@ L.tick((t) => {
   op(emitGlow, u < 3 ? 0.8 * Math.sin((Math.PI * u) / 3) : s === 1 ? 0.25 : 0);
   // the pattern is read down the part; the finished part is swept across; then it is transported out
   if (u > 0.2 && u < 2.8) { const q = (u - 0.2) / 2.6; tf(scanL, `translate3d(0,${f1(L.mix(g.top - 10, FOOT, q))}px,0)`); op(scanL, 0.9 * Math.sin(Math.PI * q)); } else op(scanL, 0);
-  if (s === 2) { const q = (u - 33.3) / 4.4, [x0, x1] = g.span((g.top + FOOT) / 2); tf(inspL, `translate3d(${f1(L.mix(x0 - 40, x1 + 40, L.clamp(q)))}px,0,0)`); op(inspL, L.clamp(q) > 0 && q < 1 ? Math.sin(Math.PI * q) : 0); } else op(inspL, 0);
+  if (s === 2) { const q = (u - 33.3) / 4.4, [x0, x1] = g.span((g.top + FOOT) / 2); tf(inspL, `translate3d(${f1(L.mix(x0 - 40, x1 + 40, L.clamp(q)))}px,${f1(g.top - 30)}px,0) scaleY(${((FOOT - g.top + 34) / OH).toFixed(3)})`); op(inspL, L.clamp(q) > 0 && q < 1 ? Math.sin(Math.PI * q) : 0); } else op(inspL, 0);
   if (s === 3) {
     const xs = g.lo.filter((v) => v < Infinity), x0 = Math.min(...xs) - 30, x1 = Math.max(...g.hi.filter((v) => v > -Infinity)) + 30;
     tf(beamL, `translate3d(${f1(x0)}px,${f1(g.top - 30)}px,0) scale(${((x1 - x0) / OW).toFixed(3)},${((FOOT - g.top + 34) / OH).toFixed(3)})`);
